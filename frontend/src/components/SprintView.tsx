@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import './styles/SprintView.css'
 import NewSprintModal from './NewSprintModal'
 import { apiFetch } from '../api'
+import { useAuth } from '../AuthContext'
 
 type Sprint = {
   id: number;
@@ -19,6 +20,7 @@ type SprintBacklogItem = {
   backlogItemTitle: string;
   backlogItemPriority: string;
   backlogItemEffort: number;
+  actualEffort: number;
   status: string;
   locked: boolean;
 }
@@ -47,6 +49,11 @@ const STATUS_COLOR: Record<string, string> = {
 }
 
 function SprintView() {
+  const isDeveloper = useAuth().user?.role === 'DEVELOPER';
+  // Item whose actual hours are being entered, and the typed value
+  const [finishingId, setFinishingId] = useState<number | null>(null);
+  const [actualHours, setActualHours] = useState('');
+  const [itemError, setItemError] = useState('');
   const [sprints, setSprints] = useState<Sprint[]>([]);
   const [selectedSprint, setSelectedSprint] = useState<Sprint | null>(null);
   const [sprintItems, setSprintItems] = useState<SprintBacklogItem[]>([]);
@@ -84,6 +91,8 @@ function SprintView() {
   async function handleSelectSprint(sprint: Sprint) {
     setSelectedSprint(sprint);
     setExpandedItemId(null);
+    setFinishingId(null);
+    setItemError('');
     setItemsLoading(true);
     try {
       const res = await apiFetch(`/sprint-backlog/${sprint.id}`);
@@ -113,10 +122,26 @@ function SprintView() {
   }
 
   async function handleMarkItemDone(itemId: number) {
+    const hours = Number(actualHours);
+    if (actualHours.trim() === '' || !Number.isInteger(hours) || hours < 0) {
+      setItemError('Enter the actual hours as a whole number.');
+      return;
+    }
+    setItemError('');
+
+    const hoursRes = await apiFetch(`/sprint-backlog/${itemId}/actual-hours?hours=${hours}`, { method: 'PUT' });
+    if (!hoursRes.ok) {
+      setItemError('Failed to record actual hours.');
+      return;
+    }
+
     const res = await apiFetch(`/sprint-backlog/${itemId}/done`, { method: 'PUT' });
     if (res.ok) {
       const updated: SprintBacklogItem = await res.json();
       setSprintItems(prev => prev.map(i => i.id === itemId ? updated : i));
+      setFinishingId(null);
+    } else {
+      setItemError('Failed to mark the item done.');
     }
   }
 
@@ -189,7 +214,9 @@ function SprintView() {
       <div className="sprint-list-panel">
         <div className="sprint-list-header">
           <h2>Sprints</h2>
-          <button className="new-sprint-btn" onClick={() => setIsNewSprintOpen(true)}>+ New Sprint</button>
+          {isDeveloper && (
+            <button className="new-sprint-btn" onClick={() => setIsNewSprintOpen(true)}>+ New Sprint</button>
+          )}
         </div>
 
         {loading ? (
@@ -237,7 +264,7 @@ function SprintView() {
                   )}
                 </p>
               </div>
-              {isActive && (
+              {isActive && isDeveloper && (
                 <button
                   onClick={handleCompleteSprint}
                   disabled={completing}
@@ -252,6 +279,8 @@ function SprintView() {
               )}
             </div>
 
+            {itemError && <p style={{ color: '#ef4444', fontSize: 13 }}>{itemError}</p>}
+
             {itemsLoading ? (
               <p className="sprint-loading">Loading items...</p>
             ) : sprintItems.length === 0 ? (
@@ -263,8 +292,9 @@ function SprintView() {
                     <th>Title</th>
                     <th>Priority</th>
                     <th>Effort</th>
+                    <th>Actual</th>
                     <th>Status</th>
-                    {isActive && <th>Actions</th>}
+                    {isActive && isDeveloper && <th>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -286,16 +316,33 @@ function SprintView() {
                         </td>
                         <td className="cell-center">{item.backlogItemPriority}</td>
                         <td className="cell-center">{item.backlogItemEffort} hrs</td>
+                        <td className="cell-center">{item.status === 'DONE' ? `${item.actualEffort} hrs` : '—'}</td>
                         <td className="cell-center">
                           <span className={`item-status item-status-${item.status.toLowerCase()}`}>
                             {item.status}
                           </span>
                         </td>
-                        {isActive && (
+                        {isActive && isDeveloper && (
                           <td className="cell-center" onClick={e => e.stopPropagation()}>
-                            {item.status !== 'DONE' && (
+                            {item.status !== 'DONE' && finishingId === item.id && (
+                              <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  autoFocus
+                                  placeholder="Hrs"
+                                  aria-label="Actual hours"
+                                  value={actualHours}
+                                  onChange={e => setActualHours(e.target.value)}
+                                  className="task-input task-input-small"
+                                />
+                                <button onClick={() => handleMarkItemDone(item.id)} className="task-done-btn">Save</button>
+                                <button onClick={() => setFinishingId(null)} className="task-delete-btn">✕</button>
+                              </div>
+                            )}
+                            {item.status !== 'DONE' && finishingId !== item.id && (
                               <button
-                                onClick={() => handleMarkItemDone(item.id)}
+                                onClick={() => { setFinishingId(item.id); setActualHours(''); setItemError(''); }}
                                 style={{
                                   background: '#10b981', color: 'white', border: 'none',
                                   borderRadius: 6, padding: '4px 10px', fontSize: 12,
@@ -309,7 +356,7 @@ function SprintView() {
 
                       {isActive && expandedItemId === item.id && (
                         <tr key={`tasks-${item.id}`}>
-                          <td colSpan={5} style={{ padding: 0, background: '#f9fafb' }}>
+                          <td colSpan={6} style={{ padding: 0, background: '#f9fafb' }}>
                             <div className="task-panel">
                               <p className="task-panel-title">Engineering Tasks for: <strong>{item.backlogItemTitle}</strong></p>
 
@@ -341,16 +388,18 @@ function SprintView() {
                                         </td>
                                         <td className="cell-center">
                                           <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                                            {task.status !== 'DONE' && (
+                                            {isDeveloper && task.status !== 'DONE' && (
                                               <button
                                                 onClick={() => handleMarkTaskDone(item.id, task)}
                                                 className="task-done-btn"
                                               >Done</button>
                                             )}
-                                            <button
-                                              onClick={() => handleDeleteTask(item.id, task.id)}
-                                              className="task-delete-btn"
-                                            >✕</button>
+                                            {isDeveloper && (
+                                              <button
+                                                onClick={() => handleDeleteTask(item.id, task.id)}
+                                                className="task-delete-btn"
+                                              >✕</button>
+                                            )}
                                           </div>
                                         </td>
                                       </tr>
@@ -359,7 +408,7 @@ function SprintView() {
                                 </table>
                               )}
 
-                              <div className="task-add-form">
+                              {isDeveloper && <div className="task-add-form">
                                 <input
                                   placeholder="Task title*"
                                   value={newTaskTitle}
@@ -383,7 +432,7 @@ function SprintView() {
                                 <button onClick={() => handleAddTask(item.id)} className="task-add-btn">
                                   + Add Task
                                 </button>
-                              </div>
+                              </div>}
                               {taskError && <p style={{ color: '#ef4444', fontSize: 13, margin: '4px 0 0' }}>{taskError}</p>}
                             </div>
                           </td>

@@ -38,6 +38,16 @@ public class SprintBacklogItemController {
         }
     }
 
+    // PUT /sprint-backlog/{id}/actual-hours?hours=5 — record the hours actually spent
+    @PutMapping("/{id}/actual-hours")
+    public ResponseEntity<?> recordActualHours(@PathVariable Long id, @RequestParam int hours) {
+        try {
+            return ResponseEntity.ok(toDto(sprintBacklogItemService.recordActualEffort(id, hours)));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(409).body(e.getMessage());
+        }
+    }
+
     // PUT /sprint-backlog/{id}/done — mark a sprint backlog item as DONE
     @PutMapping("/{id}/done")
     public ResponseEntity<?> markDone(@PathVariable Long id) {

@@ -48,12 +48,16 @@ public class SprintController {
 
     // POST /sprint/{id}/generate — auto-generate sprint backlog items from highest-priority PLANNED items
     @PostMapping("/{id}/generate")
-    public ResponseEntity<List<SprintBacklogItemDto>> generateProposal(@PathVariable Long id) {
-        List<SprintBacklogItemDto> items = sprintService.generateSprintProposal(id)
-                .stream()
-                .map(this::toSprintBacklogDto)
-                .collect(Collectors.toList());
-        return ResponseEntity.ok(items);
+    public ResponseEntity<?> generateProposal(@PathVariable Long id) {
+        try {
+            List<SprintBacklogItemDto> items = sprintService.generateSprintProposal(id)
+                    .stream()
+                    .map(this::toSprintBacklogDto)
+                    .collect(Collectors.toList());
+            return ResponseEntity.ok(items);
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(409).body(e.getMessage());
+        }
     }
 
     // PUT /sprint/{id}/process?approved=true — customer rep approves or rejects

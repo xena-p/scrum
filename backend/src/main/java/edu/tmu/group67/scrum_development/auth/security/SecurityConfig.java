@@ -1,6 +1,7 @@
 package edu.tmu.group67.scrum_development.auth.security;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.*;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.Customizer;
@@ -28,8 +29,21 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/**").permitAll()
-                .anyRequest().authenticated()
+                .requestMatchers("/auth/**", "/error").permitAll()
+
+                // Only the customer representative approves or rejects a sprint
+                .requestMatchers(HttpMethod.PUT, "/sprint/*/process").hasRole("REPRESENTATIVE")
+
+                // Customers can submit backlog items; changing them is for the team and the representative
+                .requestMatchers(HttpMethod.POST, "/backlog").authenticated()
+                .requestMatchers(HttpMethod.PUT, "/backlog/*").hasAnyRole("DEVELOPER", "REPRESENTATIVE")
+                .requestMatchers(HttpMethod.DELETE, "/backlog/*").hasAnyRole("DEVELOPER", "REPRESENTATIVE")
+
+                // Everyone signed in can read
+                .requestMatchers(HttpMethod.GET, "/**").authenticated()
+
+                // All other writes (sprint planning, sprint backlog, tasks) are developer work
+                .anyRequest().hasRole("DEVELOPER")
             )
             .sessionManagement(sess -> sess.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);

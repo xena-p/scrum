@@ -37,11 +37,15 @@ public class BacklogItemController {
 
     // POST /backlog — createdBy is taken from the JWT, not the request body
     @PostMapping
-    public ResponseEntity<BacklogItemDto> createItem(
+    public ResponseEntity<?> createItem(
             @RequestBody BacklogItemDto dto,
             @AuthenticationPrincipal User currentUser) {
-        BacklogItemEntity saved = backlogItemService.createBacklogItem(toEntity(dto, currentUser));
-        return ResponseEntity.ok(toDto(saved));
+        try {
+            BacklogItemEntity saved = backlogItemService.createBacklogItem(toEntity(dto, currentUser));
+            return ResponseEntity.ok(toDto(saved));
+        } catch (RuntimeException e) {
+            return ResponseEntity.status(409).body(e.getMessage());
+        }
     }
 
     // PUT /backlog/{id}

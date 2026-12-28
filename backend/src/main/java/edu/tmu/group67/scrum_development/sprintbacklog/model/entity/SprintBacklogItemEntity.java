@@ -54,6 +54,10 @@ public class SprintBacklogItemEntity {
     @Builder.Default
     private LocalDateTime addeddAt = LocalDateTime.now();
 
+    // when the item was marked done, used by the burndown
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
     // status (enum)
 
     @Enumerated(EnumType.STRING)

@@ -15,6 +15,7 @@ type ReportDto = {
   completedItems: number;
   totalPlannedEffort: number;
   totalActualEffort: number;
+  remainingEffort: number;
   burndownData: { day: number; ideal: number; actual?: number }[];
 }
 
@@ -51,10 +52,6 @@ function ReportsView() {
   }
 
   const completionPct = report && report.totalItems > 0
-    ? Math.round((report.completedItems / report.totalItems) * 100)
-    : 0;
-
-  const effortPct = report && report.totalPlannedEffort > 0
     ? Math.round((report.completedItems / report.totalItems) * 100)
     : 0;
 
@@ -111,9 +108,7 @@ function ReportsView() {
             <div className="stat-card">
               <p className="stat-label">Remaining Effort</p>
               <p className="stat-value">
-                {report.totalPlannedEffort - report.burndownData
-                  .filter(d => d.actual !== undefined)
-                  .reduce((_, d) => d.actual ?? 0, 0)} hrs
+                {report.remainingEffort} hrs
               </p>
             </div>
           </div>

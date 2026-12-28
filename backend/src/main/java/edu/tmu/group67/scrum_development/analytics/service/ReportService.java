@@ -9,6 +9,7 @@ import edu.tmu.group67.scrum_development.sprintbacklog.repository.SprintBacklogI
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,32 +34,36 @@ public class ReportService {
         int totalPlannedEffort = items.stream().mapToInt(SprintBacklogItemEntity::getPlannedEffort).sum();
         int totalActualEffort = items.stream().mapToInt(SprintBacklogItemEntity::getActualEffort).sum();
 
-        // Ideal burndown: linear from totalPlannedEffort down to 0 over 10 days
-        // Actual burndown: effort remaining based on completed items so far
-        int completedEffort = items.stream()
-                .filter(i -> i.getStatus() == Status.DONE)
-                .mapToInt(SprintBacklogItemEntity::getPlannedEffort)
-                .sum();
-        int remainingEffort = totalPlannedEffort - completedEffort;
+        // Ideal: linear from the planned effort down to 0 over 10 days.
+        // Actual: planned effort still open at the end of each day since approval.
+        LocalDate start = sprint.isApproved() && sprint.getStartDate() != null
+                ? sprint.getStartDate().toLocalDate() : null;
+        LocalDate lastDay = sprint.getStatus() == Status.DONE && sprint.getEndDate() != null
+                ? sprint.getEndDate().toLocalDate() : LocalDate.now();
 
         List<Map<String, Object>> burndownData = new ArrayList<>();
         for (int day = 0; day <= 10; day++) {
             Map<String, Object> point = new HashMap<>();
             point.put("day", day);
-            // Ideal: decreases linearly
             point.put("ideal", totalPlannedEffort - (totalPlannedEffort * day / 10));
-            // Actual: only plot current remaining at the proportional day based on completion
-            if (totalItems > 0) {
-                double completionRatio = (double) completedItems / totalItems;
-                int actualDay = (int) Math.round(completionRatio * 10);
-                if (day == actualDay) {
-                    point.put("actual", remainingEffort);
-                }
+            if (day == 0) {
+                point.put("actual", totalPlannedEffort);
+            } else if (start != null && !start.plusDays(day - 1).isAfter(lastDay)) {
+                // Day 1 is the approval date
+                LocalDate date = start.plusDays(day - 1);
+                int burned = items.stream()
+                        .filter(i -> i.getCompletedAt() != null
+                                && !i.getCompletedAt().toLocalDate().isAfter(date))
+                        .mapToInt(SprintBacklogItemEntity::getPlannedEffort)
+                        .sum();
+                point.put("actual", totalPlannedEffort - burned);
             }
             burndownData.add(point);
         }
-        // Always mark day 0 actual as full effort
-        burndownData.get(0).put("actual", totalPlannedEffort);
+        int remainingEffort = totalPlannedEffort - items.stream()
+                .filter(i -> i.getStatus() == Status.DONE)
+                .mapToInt(SprintBacklogItemEntity::getPlannedEffort)
+                .sum();
 
         return ReportDto.builder()
                 .sprintId(sprint.getId())
@@ -67,6 +72,7 @@ public class ReportService {
                 .completedItems(completedItems)
                 .totalPlannedEffort(totalPlannedEffort)
                 .totalActualEffort(totalActualEffort)
+                .remainingEffort(remainingEffort)
                 .burndownData(burndownData)
                 .build();
     }

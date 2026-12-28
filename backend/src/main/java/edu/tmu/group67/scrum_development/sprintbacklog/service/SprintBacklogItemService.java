@@ -9,7 +9,9 @@ import edu.tmu.group67.scrum_development.sprintbacklog.model.entity.SprintBacklo
 import edu.tmu.group67.scrum_development.sprintbacklog.repository.SprintBacklogItemRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -45,6 +47,15 @@ public class SprintBacklogItemService {
             throw new RuntimeException("Item is already in this sprint");
         }
 
+        int usedCapacity = sprintBacklogItemRepository.findBySprintId_Id(sprintId)
+                .stream()
+                .mapToInt(i -> i.getBacklogItemId().getEffort())
+                .sum();
+        if (usedCapacity + backlogItem.getEffort() > sprint.getCapacity()) {
+            throw new RuntimeException("Adding this item would exceed the sprint capacity ("
+                    + (sprint.getCapacity() - usedCapacity) + " hrs remaining)");
+        }
+
         SprintBacklogItemEntity item = SprintBacklogItemEntity.builder()
                 .sprintId(sprint)
                 .backlogItemId(backlogItem)
@@ -57,11 +68,36 @@ public class SprintBacklogItemService {
         return sprintBacklogItemRepository.save(item);
     }
 
+    // Records the hours a developer actually spent. Allowed while the sprint is active,
+    // so a mistake can still be corrected after the item is marked done.
+    @Transactional
+    public SprintBacklogItemEntity recordActualEffort(Long id, int actualEffort) {
+        SprintBacklogItemEntity item = findInActiveSprint(id);
+        if (actualEffort < 0) {
+            throw new RuntimeException("Actual hours cannot be negative");
+        }
+        item.setActualEffort(actualEffort);
+        return sprintBacklogItemRepository.save(item);
+    }
+
+    @Transactional
     public SprintBacklogItemEntity markItemDone(Long id) {
+        SprintBacklogItemEntity item = findInActiveSprint(id);
+        if (item.getStatus() != Status.DONE) {
+            item.setStatus(Status.DONE);
+            item.setCompletedAt(LocalDateTime.now());
+            item.getBacklogItemId().setStatus(Status.DONE);
+        }
+        return sprintBacklogItemRepository.save(item);
+    }
+
+    private SprintBacklogItemEntity findInActiveSprint(Long id) {
         SprintBacklogItemEntity item = sprintBacklogItemRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Sprint backlog item not found"));
-        item.setStatus(Status.DONE);
-        return sprintBacklogItemRepository.save(item);
+        if (item.getSprintId().getStatus() != Status.ACTIVE) {
+            throw new RuntimeException("Only items in an active sprint can be updated");
+        }
+        return item;
     }
 
     public void removeItemFromSprint(Long sprintBacklogItemId) {

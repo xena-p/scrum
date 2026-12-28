@@ -19,5 +19,6 @@ public class ReportDto {
     private int completedItems;
     private int totalPlannedEffort;
     private int totalActualEffort;
+    private int remainingEffort;
     private List<Map<String, Object>> burndownData;
 }

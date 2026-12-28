@@ -1,6 +1,7 @@
 package edu.tmu.group67.scrum_development.sprint.service;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import edu.tmu.group67.scrum_development.enums.Level;
 import edu.tmu.group67.scrum_development.enums.Status;
@@ -44,6 +45,7 @@ public class SprintService {
     }
 
     // Auto-selects highest-priority PLANNED items that fit within the sprint's capacity
+    @Transactional
     public List<SprintBacklogItemEntity> generateSprintProposal(Long sprintId) {
         SprintEntity sprint = sprintRepository.findById(sprintId)
                 .orElseThrow(() -> new RuntimeException("Sprint not found"));
@@ -59,6 +61,7 @@ public class SprintService {
         // Fetch PLANNED items sorted by priority HIGH → MEDIUM → LOW
         List<BacklogItemEntity> plannedItems = backlogItemRepository.findByStatus(Status.PLANNED)
                 .stream()
+                .filter(item -> !isCommittedOrDone(item.getId()))
                 .sorted(Comparator.comparingInt(item -> priorityOrder(item.getPriority())))
                 .toList();
 
@@ -83,20 +86,46 @@ public class SprintService {
     }
 
     // Customer rep approves or rejects a sprint proposal
+    @Transactional
     public SprintEntity processSprintProposal(Long sprintId, boolean approved) {
         SprintEntity sprint = sprintRepository.findById(sprintId)
                 .orElseThrow(() -> new RuntimeException("Sprint not found"));
 
+        if (sprint.isApproved() || sprint.getStatus() != Status.PLANNED) {
+            throw new RuntimeException("Only a pending proposal can be approved or rejected");
+        }
+
         if (approved) {
+            if (!sprintRepository.findByStatus(Status.ACTIVE).isEmpty()) {
+                throw new RuntimeException("A sprint is already active. Complete it before approving another.");
+            }
+
+            // Items may have changed since the proposal was built, so check again before committing
+            List<SprintBacklogItemEntity> items = sprintBacklogRepository.findBySprintId_Id(sprintId);
+            int totalEffort = 0;
+            for (SprintBacklogItemEntity item : items) {
+                BacklogItemEntity backlogItem = item.getBacklogItemId();
+                if (backlogItem.getStatus() != Status.PLANNED || isCommittedOrDone(backlogItem.getId())) {
+                    throw new RuntimeException("\"" + backlogItem.getTitle() + "\" is no longer available");
+                }
+                totalEffort += backlogItem.getEffort();
+            }
+            if (totalEffort > sprint.getCapacity()) {
+                throw new RuntimeException("Proposal needs " + totalEffort + " hrs but the sprint capacity is "
+                        + sprint.getCapacity() + " hrs");
+            }
+
             sprint.setApproved(true);
             sprint.setStatus(Status.ACTIVE);
+            sprint.setStartDate(LocalDateTime.now());
             sprintRepository.save(sprint);
 
             // Lock all sprint backlog items and set them to IN_PROGRESS
-            List<SprintBacklogItemEntity> items = sprintBacklogRepository.findBySprintId_Id(sprintId);
             for (SprintBacklogItemEntity item : items) {
+                item.setPlannedEffort(item.getBacklogItemId().getEffort());
                 item.setLocked(true);
                 item.setStatus(Status.IN_PROGRESS);
+                item.getBacklogItemId().setStatus(Status.IN_PROGRESS);
             }
             sprintBacklogRepository.saveAll(items);
         } else {
@@ -111,9 +140,22 @@ public class SprintService {
     }
 
     // Marks a sprint as complete
+    @Transactional
     public SprintEntity completeSprint(@NonNull Long id) {
         SprintEntity sprint = sprintRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Sprint not found"));
+        if (sprint.getStatus() != Status.ACTIVE) {
+            throw new RuntimeException("Only an active sprint can be completed");
+        }
+
+        // Unfinished items go back to the product backlog
+        for (SprintBacklogItemEntity item : sprintBacklogRepository.findBySprintId_Id(id)) {
+            if (item.getStatus() != Status.DONE) {
+                item.getBacklogItemId().setStatus(Status.PLANNED);
+            }
+        }
+
+        sprint.setEndDate(LocalDateTime.now());
         sprint.setStatus(Status.DONE);
         return sprintRepository.save(sprint);
     }
@@ -124,6 +166,13 @@ public class SprintService {
 
     public List<SprintEntity> getAllSprints() {
         return sprintRepository.findAll();
+    }
+
+    // True if the item was already finished, or is committed to the sprint that is running now
+    private boolean isCommittedOrDone(Long backlogItemId) {
+        return sprintBacklogRepository.findByBacklogItemId_Id(backlogItemId).stream()
+                .anyMatch(i -> i.getSprintId().isApproved()
+                        && (i.getStatus() == Status.DONE || i.getSprintId().getStatus() == Status.ACTIVE));
     }
 
     private int priorityOrder(Level priority) {

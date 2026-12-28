@@ -8,6 +8,7 @@ import AddItemModal from './AddItemModal.tsx'
 import NewSprintModal from "./NewSprintModal.tsx"
 import ViewItemModal from './ViewItemModal.tsx'
 import { apiFetch } from '../api'
+import { useAuth } from '../AuthContext'
 
 type BacklogItem = {
   id: number;
@@ -35,6 +36,7 @@ function sortItems(items: BacklogItem[]): BacklogItem[] {
 }
 
 function ProductBacklog(){
+  const role = useAuth().user?.role;
   const [items, setItems] = useState<BacklogItem[]>([]);
   const [isNewItemOpen, setIsNewItemOpen] = useState(false);
   const [isNewSprintOpen, setIsNewSprintOpen] = useState(false);
@@ -81,10 +83,12 @@ function ProductBacklog(){
         </div>
 
         <div className="prod-log-buttons">
-          <button onClick={() => setIsNewSprintOpen(true)} className="new-sprint-btn">
-            <img className="new-sprint-icon" src={newSprintIcon} />
-            Start a New Sprint
-          </button>
+          {role === 'DEVELOPER' && (
+            <button onClick={() => setIsNewSprintOpen(true)} className="new-sprint-btn">
+              <img className="new-sprint-icon" src={newSprintIcon} />
+              Start a New Sprint
+            </button>
+          )}
           <button onClick={() => setIsNewItemOpen(true)} className="add-item-btn">
             <img className="add-item-icon" src={addItemIcon} />
             Add Item
@@ -130,7 +134,7 @@ function ProductBacklog(){
                         >
                           <img id="view-item-icon" src={viewItemIcon} />
                         </button>
-                        {item.status === 'PLANNED' && (
+                        {item.status === 'PLANNED' && role !== 'CUSTOMER' && (
                           <button
                             id="delete-item-btn"
                             onClick={() => handleDeleteItem(item.id)}

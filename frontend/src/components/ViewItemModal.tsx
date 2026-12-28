@@ -1,6 +1,7 @@
 import './styles/ViewItemModal.css'
 import { useState } from 'react';
 import { apiFetch } from '../api';
+import { useAuth } from '../AuthContext';
 
 type BacklogItem = {
   id: number;
@@ -20,6 +21,7 @@ type ViewItemModalProps = {
 }
 
 function ViewItemModal({ setIsViewItemOpen, item, onItemUpdated }: ViewItemModalProps){
+  const canEdit = useAuth().user?.role !== 'CUSTOMER';
   const [isEditing, setIsEditing] = useState(false);
 
   // Edit form state — pre-filled with current item values
@@ -186,7 +188,7 @@ function ViewItemModal({ setIsViewItemOpen, item, onItemUpdated }: ViewItemModal
           </div>
         </div>
 
-        {item.status === 'PLANNED' && (
+        {item.status === 'PLANNED' && canEdit && (
           <div className="add-item-options">
             <button id="confirm-add-item-btn" onClick={() => setIsEditing(true)}>
               Edit Item
